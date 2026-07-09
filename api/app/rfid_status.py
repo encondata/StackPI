@@ -833,6 +833,13 @@ def _do_action(reader_id: int, action: str) -> Dict[str, Any]:
     try:
         token = _login(reader)
         if action == "start":
+            # Stop first so starting an already-reading reader succeeds — the
+            # FX9600 rejects /cloud/start when the radio is already started.
+            # Best-effort: a "not reading" stop must not block the start.
+            try:
+                _put_action(reader, token, "/cloud/stop", None)
+            except RuntimeError as e:
+                log.debug("pre-start stop (best-effort) for reader %s: %s", rid, e)
             _put_action(reader, token, "/cloud/start", START_BODY)
         else:
             _put_action(reader, token, "/cloud/stop", None)
