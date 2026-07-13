@@ -7,43 +7,82 @@ is built, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## 1. Requirements
 
-- **Raspberry Pi 5** running Raspberry Pi OS (Debian 13 / Trixie tested,
-  Postgres 17).
+- A **Raspberry Pi 5** running Raspberry Pi OS (Debian 13 / Trixie tested,
+  Postgres 17) — **or** an **Ubuntu 24.04 laptop** — **or** a **Windows 11
+  (22H2+) laptop** running the StackPI WSL2 distro. See the Install section
+  below for the platform-specific paths; the Pi appliance is the primary
+  target and the rest of this section describes it.
 - A user named **`csg`** with `sudo` (the systemd units are pinned to this
-  user and to `/home/csg/StackPI_v2`).
-- A **USB drive** plugged in at `/dev/sda1` — used for database snapshots
-  (the install reads its UUID for an `/etc/fstab` entry).
+  user and to `/home/csg/StackPI_v2`; laptops use the equivalent sudo user
+  inside their own environment).
+- **Pi only:** a **USB drive** plugged in at `/dev/sda1` — used for database
+  snapshots (the install reads its UUID for an `/etc/fstab` entry). Laptops
+  (`--ubuntu` / `--windows`) need no USB drive — they run a stock on-disk
+  Postgres cluster with snapshots written to a local folder instead (see the
+  Install section below for the per-platform snapshot locations).
 - RFID hardware: one or more **Zebra FX9600** readers with the IoT Connector
-  configured to POST tag reads to the Pi's `http://<pi>/rfid-tags`.
-- One or two displays (the DSI touchscreen is the interactive one; HDMI is a
-  secondary info display).
+  configured to POST tag reads to the device's `http://<device>/rfid-tags`.
+- One or two displays (the Pi's DSI touchscreen is the interactive one; HDMI
+  is a secondary info display. Laptops just use their own screen, fullscreen.)
 
 ---
 
-## 2. Install (fresh Pi)
+## 2. Install (fresh device)
 
-Provision a fresh Pi end-to-end with one command, run **as `csg`** with the USB
-drive attached:
+Provision a fresh device end-to-end with one command. All platforms share the
+same bash flow, selected with a platform flag (default: `--pi`); the resolved
+platform persists to `/etc/stackpi/platform` and later runs (`deploy.sh`, the
+in-app updater) read it automatically — never pass a conflicting flag to an
+already-provisioned device.
+
+**Pi / Ubuntu laptop** (as the `csg`-equivalent sudo user; Pi only: with the
+USB drive attached):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/encondata/StackPI/main/deploy/bootstrap.sh | bash
+curl -fsSL https://raw.githubusercontent.com/encondata/StackPI/main/deploy/bootstrap.sh | bash -s -- --pi
+curl -fsSL https://raw.githubusercontent.com/encondata/StackPI/main/deploy/bootstrap.sh | bash -s -- --ubuntu
 ```
 
-It performs the full chain and then reboots into the kiosk:
+**Windows 11 laptop (22H2+)** — Administrator PowerShell:
 
-1. installs `git`
-2. clones the repo into `/home/csg/StackPI_v2`
-3. **`install.sh`** — system packages, Node 20 (NodeSource), pgweb
-4. **`setup-pg-memcluster.sh`** — RAM Postgres cluster + USB snapshot mounts/services
-5. **`deploy.sh`** — builds api/engine/portal, installs systemd units, applies migrations
-6. **`setup-kiosk.sh`** — display groups, `multi-user.target`, disables the desktop display manager, enables the kiosk
-7. **reboots** (10s cancellable countdown)
+```powershell
+powershell -ExecutionPolicy Bypass -File install-windows.ps1
+```
 
-Environment overrides: `REPO_URL`, `BRANCH`, `TARGET_DIR`, `SKIP_DB=1`,
-`SKIP_KIOSK=1`, `SKIP_REBOOT=1`.
+`install-windows.ps1` provisions a hardened WSL2 Ubuntu distro (mirrored
+networking, systemd, boot keep-alive task, firewall, AC power hardening) and
+runs `bootstrap.sh --windows` inside it.
 
-> No manual commands are required. SSH stays available throughout (only the
-> graphical desktop is disabled, not networking).
+Each path installs `git`, clones the repo into `/home/csg/StackPI_v2`, then
+runs the same chain:
+
+1. **`install.sh`** — system packages, Node 20 (NodeSource), pgweb
+2. database setup:
+   - **Pi:** `setup-pg-memcluster.sh` — RAM Postgres cluster + snapshots to
+     the USB drive at `/mnt/stackpi-data`
+   - **Ubuntu:** `setup-pg-disk.sh` — stock on-disk Postgres, snapshots to
+     `/var/lib/stackpi/snapshots`
+   - **Windows:** `setup-pg-disk.sh` — stock on-disk Postgres, snapshots to
+     `/mnt/c/StackPI/snapshots` (the Windows drive, so backups survive a WSL
+     distro reset)
+3. **`deploy.sh`** — builds api/engine/portal, installs systemd units, applies migrations
+4. display setup:
+   - **Pi:** `setup-kiosk.sh` — display groups, `multi-user.target`, disables
+     the desktop display manager, enables the sway+chromium kiosk, then
+     **reboots** (10s cancellable countdown)
+   - **Ubuntu:** `setup-autostart.sh` — opens the portal fullscreen at login
+     (the normal desktop is kept, no reboot needed; services are already live)
+   - **Windows:** a Startup shortcut (Edge fullscreen to `http://localhost`),
+     dropped by `install-windows.ps1` on the Windows side — nothing further
+     to do inside WSL
+
+Environment overrides (`bootstrap.sh`): `REPO_URL`, `BRANCH`, `TARGET_DIR`,
+`SKIP_DB=1`, `SKIP_KIOSK=1` (also skips laptop autostart setup), `SKIP_REBOOT=1`
+(Pi only — laptops never reboot as part of install).
+
+> No manual commands are required. SSH stays available throughout on the Pi
+> (only the graphical desktop is disabled, not networking); laptops keep
+> their normal desktop the whole time.
 
 ---
 
