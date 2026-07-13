@@ -116,6 +116,7 @@ info "Applying SQL migrations"
 SQL_DIR="$REPO_DIR/db/sql"
 if [[ -d "$SQL_DIR" ]]; then
   for sql in "$SQL_DIR"/*.sql; do
+    # shellcheck disable=SC2024  # intentional: the root shell reads the file; postgres can't traverse /home/csg
     sudo -u postgres psql -d stackpi -v ON_ERROR_STOP=1 < "$sql" >/dev/null 2>&1 \
       && echo "  ✓ $(basename "$sql")" \
       || echo "  ✗ $(basename "$sql") (non-zero — may already be applied)"
