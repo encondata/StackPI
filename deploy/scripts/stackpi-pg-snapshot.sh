@@ -26,11 +26,13 @@ TMP="${OUT}.partial"
 # Dump via stdout redirect (not pg_dump -f): the invoking shell owns the
 # file write, so this also works where the postgres user can't write to the
 # snapshot folder (drvfs /mnt/c on WSL).
+# shellcheck disable=SC2024  # intentional: root shell owns the redirect target (drvfs)
 sudo -u postgres pg_dump -d stackpi -Fc > "$TMP"
 sync
 mv "$TMP" "$OUT"
 
 # Rotation: keep only the most recent KEEP dumps.
+# shellcheck disable=SC2012  # ls -t is the point here (mtime ordering); filenames are our own, no spaces
 ls -1t "$SNAP_DIR"/stackpi-*.dump 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -f
 
 # Quick smoke: surface size so journalctl shows progress.
