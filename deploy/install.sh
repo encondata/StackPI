@@ -15,7 +15,7 @@ set -euo pipefail
 ###############################################################################
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-# shellcheck source=lib/platform.sh
+# shellcheck disable=SC1091  # sourced at runtime relative to this script
 source "$SCRIPT_DIR/lib/platform.sh"
 platform_init "$@"          # resolves STACKPI_PLATFORM (flag > persisted > pi)
 
