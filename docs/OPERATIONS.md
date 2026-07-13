@@ -191,6 +191,8 @@ restarts services.
 
 ## 8. Database & snapshots
 
+On the **Pi**:
+
 - The live database is in RAM (tmpfs) and is **rebuilt on every boot** by
   `stackpi-pg-bootstrap`, which restores the newest USB snapshot if one exists.
 - Snapshots are written to the USB at `/mnt/stackpi-data` by
@@ -198,7 +200,16 @@ restarts services.
 - **Implication:** a reboot without a recent snapshot loses since-snapshot
   local data. Keep the USB drive attached. Cloud-synced data is re-pulled from
   BaseCampV2 regardless.
-- Manual snapshot: `sudo /usr/local/sbin/stackpi-pg-snapshot.sh`.
+
+On **laptops** (`--ubuntu` / `--windows`): the database is a stock on-disk
+Postgres cluster — no tmpfs, no restore-on-boot, so reboots lose nothing. The
+same 5-minute snapshot timer still runs, writing plain `pg_dump` backups to
+`/var/lib/stackpi/snapshots` (Ubuntu) or `C:\StackPI\snapshots` (Windows —
+visible inside WSL as `/mnt/c/StackPI/snapshots`), keeping roughly 24 hours of
+history. Snapshot config (`SNAP_DIR` / `SNAP_KEEP`) lives in
+`/etc/stackpi/stackpi.env` on all platforms.
+
+Manual snapshot (any platform): `sudo /usr/local/sbin/stackpi-pg-snapshot.sh`.
 
 ---
 
@@ -242,14 +253,15 @@ journalctl -u stackpi-kiosk -b --no-pager | tail -40
 Re-running `sudo bash ~/StackPI_v2/deploy/scripts/setup-kiosk.sh` fixes all of
 these and re-enables the kiosk.
 
-**Database / "stackpi does not exist".** Check the bootstrap and that the USB
-mounted:
+**Database / "stackpi does not exist".** Pi: check the bootstrap and that the
+USB mounted:
 ```bash
 journalctl -u stackpi-pg-bootstrap -b --no-pager | tail -40
 findmnt /var/lib/postgresql-mem /mnt/stackpi-data
 ```
 Re-run `sudo bash ~/StackPI_v2/deploy/scripts/setup-pg-memcluster.sh` (needs the
-USB at `/dev/sda1`).
+USB at `/dev/sda1`). Laptops: check `systemctl status postgresql` and re-run
+`sudo bash ~/StackPI_v2/deploy/scripts/setup-pg-disk.sh` (no USB involved).
 
 **Reader unreachable / start/stop fails.** Verify the reader is reachable and
 credentials are right via **/config → RFID → Readers** (use *Probe* / *Poll
