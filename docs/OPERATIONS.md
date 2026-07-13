@@ -231,8 +231,8 @@ journalctl -u stackpi-engine -f     # registration/heartbeat
 | `stackpi-portal` | Next.js UI on :80 |
 | `stackpi-api` | FastAPI `/local/*` + `/rfid-tags` on :8000 |
 | `stackpi-engine` | cloud registration + heartbeat |
-| `stackpi-postgresql` / `stackpi-pg-bootstrap` | RAM DB + per-boot init/restore |
-| `stackpi-pg-snapshot.timer` | USB snapshots |
+| `stackpi-postgresql` / `stackpi-pg-bootstrap` | RAM DB + per-boot init/restore (Pi only) |
+| `stackpi-pg-snapshot.timer` | DB snapshots (USB on Pi; folder on laptops) |
 | `stackpi-rfid-poll.timer` | reader status polling |
 | `stackpi-scan-upload.timer` | push scans to cloud |
 | `stackpi-pgweb` | DB browser on :8081 |
