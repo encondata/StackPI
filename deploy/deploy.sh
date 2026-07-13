@@ -4,7 +4,8 @@ set -euo pipefail
 # StackPI_v2 — Deploy Script
 # Pulls the latest code and rebuilds services on the Raspberry Pi.
 #
-# Usage:  bash deploy/deploy.sh
+# Usage:  bash deploy/deploy.sh [--pi|--ubuntu|--windows]
+#         (flag optional — normally read from /etc/stackpi/platform)
 #
 # Assumes install.sh has already been run and system deps are present.
 
@@ -18,9 +19,9 @@ REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # Helpers
 ###############################################################################
 
-info()  { printf '\n\033[1;34m>>> %s\033[0m\n' "$1"; }
-ok()    { printf '\033[1;32m  ✓ %s\033[0m\n' "$1"; }
-fail()  { printf '\033[1;31m  ✗ %s\033[0m\n' "$1"; exit 1; }
+# shellcheck disable=SC1091  # sourced at runtime relative to this script
+source "$REPO_DIR/deploy/lib/platform.sh"
+platform_init "$@"   # no flag normally — reads /etc/stackpi/platform (default pi)
 
 # EUID-aware build steps. This script runs in two modes:
 #   * Interactively as the kiosk user (csg) — bootstrap and manual deploys.
@@ -127,21 +128,29 @@ fi
 ###############################################################################
 
 ###############################################################################
-# Install kiosk assets (sway config + launcher)
+# Install kiosk assets (sway config + launcher) — Pi only
 ###############################################################################
 
-info "Installing kiosk assets"
-sudo install -d -m 0755 /etc/stackpi
-sudo install -m 0644 "$REPO_DIR/deploy/sway/sway-kiosk.conf" /etc/stackpi/sway-kiosk.conf
-sudo install -m 0644 "$REPO_DIR/deploy/assets/stackpi-logo.png" /etc/stackpi/stackpi-logo.png
-sudo install -m 0755 "$REPO_DIR/deploy/scripts/stackpi-kiosk-launch.sh" /usr/local/bin/
-# Audio-feedback sounds (played by the API's app/audio.py). Owned by the API
-# service user (csg) so the Audio config page's drag-and-drop upload can write
-# here.
+if is_pi; then
+  info "Installing kiosk assets"
+  sudo install -d -m 0755 /etc/stackpi
+  sudo install -m 0644 "$REPO_DIR/deploy/sway/sway-kiosk.conf" /etc/stackpi/sway-kiosk.conf
+  sudo install -m 0644 "$REPO_DIR/deploy/assets/stackpi-logo.png" /etc/stackpi/stackpi-logo.png
+  sudo install -m 0755 "$REPO_DIR/deploy/scripts/stackpi-kiosk-launch.sh" /usr/local/bin/
+  ok "kiosk assets installed"
+fi
+
+###############################################################################
+# Install audio-feedback sounds (all platforms)
+###############################################################################
+# Played by the API's app/audio.py. Owned by the API service user (csg) so
+# the Audio config page's drag-and-drop upload can write here.
+
+info "Installing sounds"
 sudo install -d -m 0755 /etc/stackpi/sounds
 sudo install -m 0644 "$REPO_DIR/deploy/assets/sounds/"*.wav /etc/stackpi/sounds/
 sudo chown -R csg:csg /etc/stackpi/sounds
-ok "kiosk assets installed"
+ok "sounds installed"
 
 ###############################################################################
 # Install plymouth boot splash (StackPI logo)
@@ -157,41 +166,45 @@ ok "kiosk assets installed"
 # (older) — whichever exists. Idempotent: re-runs are no-ops once the
 # flags are present.
 
-info "Installing plymouth boot splash"
-# plymouth ships its setup script in /usr/sbin (not on the default csg
-# PATH). Resolve to the absolute path so we don't depend on PATH.
-PLYMOUTH_SET=/usr/sbin/plymouth-set-default-theme
-if sudo test -x "$PLYMOUTH_SET"; then
-  sudo install -d -m 0755 /usr/share/plymouth/themes/stackpi
-  sudo install -m 0644 "$REPO_DIR/deploy/plymouth/stackpi/stackpi.plymouth" \
-                       /usr/share/plymouth/themes/stackpi/stackpi.plymouth
-  sudo install -m 0644 "$REPO_DIR/deploy/plymouth/stackpi/stackpi.script" \
-                       /usr/share/plymouth/themes/stackpi/stackpi.script
-  sudo install -m 0644 "$REPO_DIR/deploy/assets/stackpi-logo.png" \
-                       /usr/share/plymouth/themes/stackpi/stackpi.png
+# Boot splash is Pi-only: laptops don't support our boot images and keep
+# their stock boot experience.
+if is_pi; then
+  info "Installing plymouth boot splash"
+  # plymouth ships its setup script in /usr/sbin (not on the default csg
+  # PATH). Resolve to the absolute path so we don't depend on PATH.
+  PLYMOUTH_SET=/usr/sbin/plymouth-set-default-theme
+  if sudo test -x "$PLYMOUTH_SET"; then
+    sudo install -d -m 0755 /usr/share/plymouth/themes/stackpi
+    sudo install -m 0644 "$REPO_DIR/deploy/plymouth/stackpi/stackpi.plymouth" \
+                         /usr/share/plymouth/themes/stackpi/stackpi.plymouth
+    sudo install -m 0644 "$REPO_DIR/deploy/plymouth/stackpi/stackpi.script" \
+                         /usr/share/plymouth/themes/stackpi/stackpi.script
+    sudo install -m 0644 "$REPO_DIR/deploy/assets/stackpi-logo.png" \
+                         /usr/share/plymouth/themes/stackpi/stackpi.png
 
-  # Ensure `quiet splash` is on the kernel cmdline so plymouth replaces
-  # the console output. Pi Bookworm uses /boot/firmware/cmdline.txt.
-  CMDLINE_FILE=""
-  if [[ -f /boot/firmware/cmdline.txt ]]; then
-    CMDLINE_FILE=/boot/firmware/cmdline.txt
-  elif [[ -f /boot/cmdline.txt ]]; then
-    CMDLINE_FILE=/boot/cmdline.txt
-  fi
-  if [[ -n "$CMDLINE_FILE" ]]; then
-    for flag in quiet splash; do
-      if ! grep -qw "$flag" "$CMDLINE_FILE"; then
-        sudo sed -i "1 s/\$/ $flag/" "$CMDLINE_FILE"
-      fi
-    done
-  fi
+    # Ensure `quiet splash` is on the kernel cmdline so plymouth replaces
+    # the console output. Pi Bookworm uses /boot/firmware/cmdline.txt.
+    CMDLINE_FILE=""
+    if [[ -f /boot/firmware/cmdline.txt ]]; then
+      CMDLINE_FILE=/boot/firmware/cmdline.txt
+    elif [[ -f /boot/cmdline.txt ]]; then
+      CMDLINE_FILE=/boot/cmdline.txt
+    fi
+    if [[ -n "$CMDLINE_FILE" ]]; then
+      for flag in quiet splash; do
+        if ! grep -qw "$flag" "$CMDLINE_FILE"; then
+          sudo sed -i "1 s/\$/ $flag/" "$CMDLINE_FILE"
+        fi
+      done
+    fi
 
-  # plymouth-set-default-theme -R writes the default + rebuilds the
-  # initramfs in one shot. The rebuild can take 10-30s on a Pi.
-  sudo "$PLYMOUTH_SET" -R stackpi >/dev/null
-  ok "plymouth splash installed (theme=stackpi)"
-else
-  echo "  $PLYMOUTH_SET not found — apt install plymouth then re-run deploy"
+    # plymouth-set-default-theme -R writes the default + rebuilds the
+    # initramfs in one shot. The rebuild can take 10-30s on a Pi.
+    sudo "$PLYMOUTH_SET" -R stackpi >/dev/null
+    ok "plymouth splash installed (theme=stackpi)"
+  else
+    echo "  $PLYMOUTH_SET not found — apt install plymouth then re-run deploy"
+  fi
 fi
 
 info "Installing settings helper + sudoers drop-in"
