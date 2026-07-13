@@ -17,7 +17,8 @@ the in-app updater) read it — never pass a conflicting flag to a provisioned d
 
 ## Fresh install
 
-**Pi / Ubuntu laptop** (as the `csg`-equivalent sudo user):
+**Pi** (as the `csg` kiosk user) **/ Ubuntu laptop** (as your own sudo-capable
+account — bootstrap creates the `csg` service user automatically):
 
     curl -fsSL https://raw.githubusercontent.com/encondata/StackPI/main/deploy/bootstrap.sh | bash -s -- --pi
     curl -fsSL https://raw.githubusercontent.com/encondata/StackPI/main/deploy/bootstrap.sh | bash -s -- --ubuntu

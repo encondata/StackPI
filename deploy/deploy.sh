@@ -102,6 +102,28 @@ ok "Portal built"
 info "Installing systemd unit files"
 sudo cp "$REPO_DIR/deploy/services/"*.service /etc/systemd/system/ 2>/dev/null || true
 sudo cp "$REPO_DIR/deploy/services/"*.timer   /etc/systemd/system/ 2>/dev/null || true
+
+# The base snapshot unit is platform-neutral; its DB/mount dependencies live
+# in a per-platform drop-in owned by the DB setup script. Re-write the
+# drop-in here too, because the cp above overwrites the base unit on every
+# deploy — without this, a fleet update would leave the snapshot service
+# with no ordering against the database or its snapshot mount.
+sudo install -d -m 0755 /etc/systemd/system/stackpi-pg-snapshot.service.d
+if is_pi; then
+  sudo tee /etc/systemd/system/stackpi-pg-snapshot.service.d/stackpi-pi.conf >/dev/null <<'EOF'
+[Unit]
+Requires=stackpi-postgresql.service
+After=stackpi-postgresql.service
+RequiresMountsFor=/mnt/stackpi-data
+EOF
+else
+  sudo tee /etc/systemd/system/stackpi-pg-snapshot.service.d/stackpi-laptop.conf >/dev/null <<'EOF'
+[Unit]
+Requires=postgresql.service
+After=postgresql.service
+EOF
+fi
+
 sudo systemctl daemon-reload
 ok "Unit files loaded"
 

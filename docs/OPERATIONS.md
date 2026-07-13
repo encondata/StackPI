@@ -35,8 +35,9 @@ platform persists to `/etc/stackpi/platform` and later runs (`deploy.sh`, the
 in-app updater) read it automatically — never pass a conflicting flag to an
 already-provisioned device.
 
-**Pi / Ubuntu laptop** (as the `csg`-equivalent sudo user; Pi only: with the
-USB drive attached):
+**Pi** (as the `csg` kiosk user) **/ Ubuntu laptop** (as your own sudo-capable
+account — bootstrap creates the `csg` service user automatically; Pi only:
+with the USB drive attached):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/encondata/StackPI/main/deploy/bootstrap.sh | bash -s -- --pi

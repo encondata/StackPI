@@ -39,7 +39,7 @@ $wslConfigPath = Join-Path $env:USERPROFILE ".wslconfig"
 $desired = "[wsl2]`nnetworkingMode=mirrored`nvmIdleTimeout=-1`n"
 if (Test-Path $wslConfigPath) {
     $existing = Get-Content $wslConfigPath -Raw
-    if ($existing -notmatch 'networkingMode\s*=\s*mirrored') {
+    if ($existing -notmatch 'networkingMode\s*=\s*mirrored' -or $existing -notmatch 'vmIdleTimeout\s*=\s*-1') {
         Fail ".wslconfig exists but lacks StackPI settings. Merge these lines into it, then re-run:`n$desired"
     }
     Ok ".wslconfig already configured"

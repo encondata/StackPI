@@ -15,9 +15,13 @@ set -euo pipefail
 # What it does:
 #   1. ensure git is present
 #   2. clone (or fast-forward) the repo into /home/csg/StackPI_v2
-#   3. deploy/install.sh                     — system packages + Node 20 + pgweb (root)
-#   4. deploy/scripts/setup-pg-memcluster.sh — RAM Postgres + USB snapshot (root, needs USB at /dev/sda1)
-#   5. deploy/deploy.sh                      — build api/engine/portal, services, migrations (as csg)
+#      (laptops: creates the csg service user first; git runs as csg)
+#   3. deploy/install.sh --<platform>          — system packages + Node 20 + pgweb (root)
+#   4. pi: setup-pg-memcluster.sh (RAM Postgres + USB snapshots, needs USB at /dev/sda1)
+#      laptops: setup-pg-disk.sh (stock on-disk Postgres + folder snapshots)
+#   5. deploy/deploy.sh                        — build api/engine/portal, services, migrations
+#   6. pi: setup-kiosk.sh (sway kiosk takeover)
+#      laptops: setup-autostart.sh (fullscreen portal at login)
 #
 # Overridable via env: REPO_URL, BRANCH, TARGET_DIR, SKIP_DB=1 (skip step 4).
 
@@ -50,13 +54,23 @@ if [[ $EUID -eq 0 ]]; then
 fi
 
 RUN_USER="$(id -un)"
-if [[ "$RUN_USER" != "csg" ]]; then
-  warn "Running as '$RUN_USER', but the systemd units are hardcoded to user 'csg'"
-  warn "and ${TARGET_DIR}. Continue only if you've adjusted those, or set TARGET_DIR."
-fi
-
 if ! sudo -v; then
   fail "This user needs sudo. Add '$RUN_USER' to the sudo group and re-run."
+fi
+
+if [[ "$PLATFORM" == "pi" ]]; then
+  if [[ "$RUN_USER" != "csg" ]]; then
+    warn "Running as '$RUN_USER', but the systemd units are hardcoded to user 'csg'"
+    warn "and ${TARGET_DIR}. Continue only if you've adjusted those, or set TARGET_DIR."
+  fi
+else
+  # Laptops: the operator runs bootstrap as their own sudo user; the csg
+  # service user (which owns the repo and runs the services) is created here.
+  if ! id -u csg &>/dev/null; then
+    info "Creating service user 'csg'"
+    sudo useradd -m -s /bin/bash csg
+    ok "csg user created"
+  fi
 fi
 
 # --- 1. git ----------------------------------------------------------------
@@ -67,15 +81,23 @@ if ! command -v git &>/dev/null; then
 fi
 ok "git present"
 
+# Pi: the operator IS csg, so plain git works. Laptops: the repo belongs to
+# the csg service user — run git as csg so ownership stays correct.
+if [[ "$PLATFORM" == "pi" ]]; then
+  asrepo() { "$@"; }
+else
+  asrepo() { sudo -u csg "$@"; }
+fi
+
 # --- 2. clone or update ----------------------------------------------------
 if [[ -d "$TARGET_DIR/.git" ]]; then
   info "Updating existing checkout at $TARGET_DIR"
-  git -C "$TARGET_DIR" fetch --prune origin "$BRANCH"
-  git -C "$TARGET_DIR" checkout "$BRANCH"
-  git -C "$TARGET_DIR" pull --ff-only origin "$BRANCH"
+  asrepo git -C "$TARGET_DIR" fetch --prune origin "$BRANCH"
+  asrepo git -C "$TARGET_DIR" checkout "$BRANCH"
+  asrepo git -C "$TARGET_DIR" pull --ff-only origin "$BRANCH"
 else
   info "Cloning $REPO_URL ($BRANCH) → $TARGET_DIR"
-  git clone --branch "$BRANCH" "$REPO_URL" "$TARGET_DIR"
+  asrepo git clone --branch "$BRANCH" "$REPO_URL" "$TARGET_DIR"
 fi
 ok "Repository ready at $TARGET_DIR"
 
@@ -105,7 +127,13 @@ fi
 # --- 5. app deploy ---------------------------------------------------------
 # We already synced the repo above, so tell deploy.sh not to git pull again.
 info "Running deploy.sh (build api/engine/portal, install services, migrations)"
-SKIP_GIT_PULL=1 bash "$TARGET_DIR/deploy/deploy.sh"
+if [[ "$PLATFORM" == "pi" ]]; then
+  SKIP_GIT_PULL=1 bash "$TARGET_DIR/deploy/deploy.sh"
+else
+  # Root mode: deploy.sh drops build/git steps to the repo owner (csg) via
+  # runuser — the operator's own account never touches the csg-owned tree.
+  sudo SKIP_GIT_PULL=1 bash "$TARGET_DIR/deploy/deploy.sh"
+fi
 
 # --- 6. display --------------------------------------------------------------
 if [[ "${SKIP_KIOSK:-0}" == "1" ]]; then
