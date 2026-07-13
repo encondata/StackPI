@@ -67,6 +67,7 @@ wsl.exe -d $Distro -u root -- bash -c "id -u csg >/dev/null 2>&1 || (useradd -m 
 if ($LASTEXITCODE -ne 0) { Fail "could not create csg user in $Distro" }
 # Passwordless sudo: bootstrap.sh needs sudo and there's no interactive TTY here.
 wsl.exe -d $Distro -u root -- bash -c "printf 'csg ALL=(ALL) NOPASSWD:ALL\n' > /etc/sudoers.d/csg && chmod 0440 /etc/sudoers.d/csg"
+if ($LASTEXITCODE -ne 0) { Fail "could not write passwordless-sudo drop-in for csg in $Distro" }
 $wslConfScript = @'
 cat > /etc/wsl.conf <<'EOF'
 [boot]
@@ -86,8 +87,14 @@ Ok "distro configured"
 Info "Restarting WSL to apply systemd + mirrored networking"
 wsl.exe --shutdown
 Start-Sleep -Seconds 3
-wsl.exe -d $Distro -u root -- systemctl is-system-running --wait | Out-Null
-Ok "systemd is up inside $Distro"
+$sysState = (wsl.exe -d $Distro -u root -- systemctl is-system-running --wait) -replace "`0", "" | Select-Object -First 1
+if ($LASTEXITCODE -ne 0 -and $sysState -ne "degraded") {
+    Fail "systemd did not come up inside $Distro (state: $sysState). Check: wsl -d $Distro -u root -- systemctl status"
+}
+if ($sysState -eq "degraded") {
+    Write-Host "  ! systemd is up but degraded (some unit failed) - continuing; check: wsl -d $Distro -u root -- systemctl --failed" -ForegroundColor Yellow
+}
+Ok "systemd is up inside $Distro (state: $sysState)"
 
 # --- 5. Keep-alive scheduled task at machine boot -----------------------------
 Info "Registering boot-time keep-alive task"
