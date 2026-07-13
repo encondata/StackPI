@@ -101,7 +101,8 @@ ok "System packages installed"
 #
 # Raspberry Pi OS / Debian Bookworm ships Node 18 in apt, which is too old to
 # build the portal. Install Node 20 LTS from NodeSource (which bundles npm).
-# Idempotent: skip if a new-enough node is already present.
+# Idempotent: skip only if a new-enough node AND npm are both present — some
+# distro nodejs packages (e.g. Ubuntu 26.04's nodejs 22) ship WITHOUT npm.
 
 info "Ensuring Node.js 20 LTS"
 
@@ -111,8 +112,8 @@ if command -v node &>/dev/null; then
   node_major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
 fi
 
-if [[ "$node_major" -ge "$NODE_MAJOR_REQUIRED" ]]; then
-  ok "Node.js $(node --version) already satisfies >= ${NODE_MAJOR_REQUIRED}"
+if [[ "$node_major" -ge "$NODE_MAJOR_REQUIRED" ]] && command -v npm &>/dev/null; then
+  ok "Node.js $(node --version) + npm $(npm --version) already satisfy >= ${NODE_MAJOR_REQUIRED}"
 else
   info "Provisioning NodeSource Node ${NODE_MAJOR_REQUIRED}.x apt repo (found: $(command -v node &>/dev/null && node --version || echo none))"
   # Deterministic, signature-verified install — we do NOT pipe a remote setup
@@ -127,8 +128,20 @@ else
   chmod 0644 /etc/apt/keyrings/nodesource.gpg
   echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR_REQUIRED}.x nodistro main" \
     > /etc/apt/sources.list.d/nodesource.list
+  # Pin NodeSource above the distro archive. Without this, a distro nodejs
+  # with a HIGHER version (Ubuntu 26.04 ships nodejs 22 — with no npm) beats
+  # NodeSource 20 and the portal can't build. Priority > 1000 also lets apt
+  # downgrade an already-installed distro nodejs to the NodeSource build.
+  cat > /etc/apt/preferences.d/nodesource <<'EOF'
+Package: nodejs
+Pin: origin deb.nodesource.com
+Pin-Priority: 1001
+EOF
+  chmod 0644 /etc/apt/preferences.d/nodesource
   apt-get update -y
-  apt-get install -y nodejs
+  apt-get install -y --allow-downgrades nodejs
+  command -v npm &>/dev/null \
+    || fail "npm still missing after NodeSource install — check /etc/apt/preferences.d/nodesource pinning"
   ok "Node.js $(node --version) installed (npm $(npm --version))"
 fi
 
@@ -146,7 +159,10 @@ case "$(uname -m)" in
 esac
 PGWEB_URL="https://github.com/sosedoff/pgweb/releases/download/v${PGWEB_VERSION}/pgweb_${PGWEB_ARCH}.zip"
 
-if command -v pgweb &>/dev/null; then
+# `pgweb --version` (not just command -v) so a binary for the wrong
+# architecture — e.g. an arm64 pgweb left behind by a Pi-flavored install —
+# is detected as broken and replaced instead of skipped.
+if command -v pgweb &>/dev/null && pgweb --version &>/dev/null; then
   ok "pgweb already installed ($(pgweb --version))"
 else
   TMP_DIR=$(mktemp -d)
