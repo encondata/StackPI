@@ -35,6 +35,10 @@ platform_init() {
   local persisted=""
   [[ -r "$STACKPI_PLATFORM_FILE" ]] && persisted="$(<"$STACKPI_PLATFORM_FILE")"
 
+  if [[ -n "$persisted" && "$persisted" != "pi" && "$persisted" != "ubuntu" && "$persisted" != "windows" ]]; then
+    fail "invalid platform '$persisted' in $STACKPI_PLATFORM_FILE — expected pi, ubuntu, or windows"
+  fi
+
   if [[ -n "$flag" && -n "$persisted" && "$flag" != "$persisted" ]]; then
     fail "platform '$flag' conflicts with persisted '$persisted' in $STACKPI_PLATFORM_FILE — refusing to convert this device"
   fi

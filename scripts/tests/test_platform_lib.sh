@@ -45,5 +45,53 @@ out=$(bash -c 'source "'"$LIB"'"; STACKPI_PLATFORM=pi; is_laptop || echo no')
 if [[ "$out" == no ]]; then PASS=$((PASS+1)); echo "ok   - is_laptop(pi) is false"
 else FAIL=$((FAIL+1)); echo "FAIL - is_laptop(pi)"; fi
 
+# --- platform_persist ---
+TMPD_PERSIST=$(mktemp -d)
+PERSIST_FILE="$TMPD_PERSIST/sub/dir/platform"
+out=$(bash -c '
+  source "'"$LIB"'"
+  STACKPI_PLATFORM_FILE="'"$PERSIST_FILE"'"
+  STACKPI_PLATFORM=ubuntu
+  platform_persist
+  cat "$STACKPI_PLATFORM_FILE"
+')
+if [[ "$out" == "ubuntu" ]]; then
+  PASS=$((PASS+1)); echo "ok   - platform_persist creates missing dir and writes value"
+else
+  FAIL=$((FAIL+1)); echo "FAIL - platform_persist creates missing dir and writes value (out='$out')"
+fi
+rm -rf "$TMPD_PERSIST"
+
+# --- platform_guard ---
+bash -c 'source "'"$LIB"'"; STACKPI_PLATFORM=pi; platform_guard' >/dev/null 2>&1
+rc=$?
+if [[ $rc -eq 1 ]]; then
+  PASS=$((PASS+1)); echo "ok   - platform_guard: pi on non-Pi host exits 1"
+else
+  FAIL=$((FAIL+1)); echo "FAIL - platform_guard: pi on non-Pi host (rc=$rc)"
+fi
+
+bash -c 'source "'"$LIB"'"; STACKPI_PLATFORM=ubuntu; platform_guard' >/dev/null 2>&1
+rc=$?
+if [[ $rc -eq 0 ]]; then
+  PASS=$((PASS+1)); echo "ok   - platform_guard: ubuntu on non-WSL host succeeds"
+else
+  FAIL=$((FAIL+1)); echo "FAIL - platform_guard: ubuntu on non-WSL host (rc=$rc)"
+fi
+
+bash -c 'source "'"$LIB"'"; STACKPI_PLATFORM=windows; platform_guard' >/dev/null 2>&1
+rc=$?
+if [[ $rc -eq 1 ]]; then
+  PASS=$((PASS+1)); echo "ok   - platform_guard: windows on non-WSL host exits 1"
+else
+  FAIL=$((FAIL+1)); echo "FAIL - platform_guard: windows on non-WSL host (rc=$rc)"
+fi
+
+# --- platform_init: invalid persisted value ---
+TMPF2=$(mktemp); echo banana > "$TMPF2"
+TEST_PLATFORM_FILE="$TMPF2"
+t "invalid persisted platform value exits 1" 1 -
+rm -f "$TMPF2"; TEST_PLATFORM_FILE=""
+
 echo; echo "$PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]
