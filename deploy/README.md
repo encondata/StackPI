@@ -31,6 +31,14 @@ account — bootstrap creates the `csg` service user automatically):
 networking, systemd, boot keep-alive task, firewall, AC power hardening) and
 runs `bootstrap.sh --windows` inside it.
 
+**Installing a specific branch** (e.g. testing `alpha` before it merges):
+fetch `bootstrap.sh` *from that branch* and set `BRANCH` so the clone matches:
+
+    curl -fsSL https://raw.githubusercontent.com/encondata/StackPI/alpha/deploy/bootstrap.sh | BRANCH=alpha bash -s -- --ubuntu
+
+The same `BRANCH` override works for the Pi flag; on Windows pass it through
+the wrapper instead: `powershell -ExecutionPolicy Bypass -File install-windows.ps1 -Branch alpha`.
+
 ## Contents
 
 - `bootstrap.sh` — one-shot fresh-device provisioning (curl-pipeable)

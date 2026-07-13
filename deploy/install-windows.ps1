@@ -131,7 +131,7 @@ Ok "power settings hardened (AC)"
 Info "Running StackPI bootstrap inside $Distro (this builds everything — takes a while)"
 $bootstrap = "set -e; sudo apt-get update -y >/dev/null; sudo apt-get install -y git curl >/dev/null; " +
              "if [ ! -d /home/csg/StackPI_v2/.git ]; then git clone --branch $Branch $RepoUrl /home/csg/StackPI_v2; fi; " +
-             "bash /home/csg/StackPI_v2/deploy/bootstrap.sh --windows"
+             "BRANCH=$Branch REPO_URL=$RepoUrl bash /home/csg/StackPI_v2/deploy/bootstrap.sh --windows"
 wsl.exe -d $Distro -u csg --cd /home/csg -- bash -c $bootstrap
 if ($LASTEXITCODE -ne 0) { Fail "bootstrap failed inside $Distro (rc=$LASTEXITCODE) — see output above" }
 Ok "StackPI installed inside $Distro"
