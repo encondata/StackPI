@@ -5,22 +5,27 @@ set -euo pipefail
 # Installs system-level dependencies on a fresh Raspberry Pi (Debian/Ubuntu).
 # Run as root or with sudo.
 #
-# Usage:  sudo bash deploy/install.sh
+# Usage:  sudo bash deploy/install.sh [--pi|--ubuntu|--windows]   (default: --pi)
 #
 # Add new entries to PACKAGES or the installer sections below as the
 # project grows.
 
 ###############################################################################
-# Helpers
+# Platform + helpers
 ###############################################################################
 
-info()  { printf '\n\033[1;34m>>> %s\033[0m\n' "$1"; }
-ok()    { printf '\033[1;32m  ✓ %s\033[0m\n' "$1"; }
-fail()  { printf '\033[1;31m  ✗ %s\033[0m\n' "$1"; exit 1; }
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib/platform.sh
+source "$SCRIPT_DIR/lib/platform.sh"
+platform_init "$@"          # resolves STACKPI_PLATFORM (flag > persisted > pi)
 
 if [[ $EUID -ne 0 ]]; then
   fail "This script must be run as root (use sudo)."
 fi
+
+platform_guard              # abort on host/platform mismatch
+platform_persist            # record to /etc/stackpi/platform
+info "Installing for platform: $STACKPI_PLATFORM"
 
 ###############################################################################
 # System packages
@@ -29,38 +34,27 @@ fi
 info "Updating apt package index"
 apt-get update -y
 
-# Core packages — add new apt dependencies here
-PACKAGES=(
+# Packages installed on every platform.
+PACKAGES_COMMON=(
   # Python
   python3
   python3-venv
   python3-pip
 
   # Node / npm for the portal are installed separately below (NodeSource
-  # Node 20 LTS) — Raspberry Pi OS's apt nodejs (18) is too old for Next.js 16.
+  # Node 20 LTS) — distro apt nodejs is too old for Next.js 16.
 
-  # PostgreSQL
+  # PostgreSQL — on the Pi this Debian cluster is later disabled by
+  # setup-pg-memcluster.sh in favor of the tmpfs cluster; on laptops the
+  # stock service IS the database (setup-pg-disk.sh).
   postgresql
   postgresql-contrib
 
   # MQTT (clients only — broker is hosted elsewhere)
   mosquitto-clients
 
-  # Kiosk display (Wayland compositor + Chromium). Sway gives us multi-output
-  # support (PITFT50 + secondary HDMI). Cage stays installed as a fallback for
-  # single-output debugging.
-  cage
-  sway
-  chromium
-
-  # Boot splash — plymouth replaces console text with our logo between
-  # kernel handoff and userland services. `plymouth-themes` ships the
-  # base themes; our custom 'stackpi' theme is installed by deploy.sh.
-  plymouth
-  plymouth-themes
-
-  # Audio feedback (app/audio.py): players for the alert/error/info sounds and
-  # ffmpeg to transcode uploaded mp3/ogg to WAV.
+  # Audio feedback (app/audio.py): players for the alert/error/info sounds
+  # and ffmpeg to transcode uploaded mp3/ogg to WAV.
   alsa-utils          # aplay
   pulseaudio-utils    # paplay (PipeWire pulse-compat)
   ffmpeg
@@ -73,7 +67,31 @@ PACKAGES=(
   unzip
 )
 
-info "Installing system packages"
+# Pi-only: kiosk compositor + boot splash. Laptops keep their desktop and
+# have no boot-image support — never install these there.
+PACKAGES_PI=(
+  # Kiosk display (Wayland compositor). Sway gives us multi-output support
+  # (PITFT50 + secondary HDMI). Cage stays installed as a fallback for
+  # single-output debugging.
+  cage
+  sway
+
+  # Boot splash — plymouth replaces console text with our logo between
+  # kernel handoff and userland services. `plymouth-themes` ships the
+  # base themes; our custom 'stackpi' theme is installed by deploy.sh.
+  plymouth
+  plymouth-themes
+)
+
+PACKAGES=("${PACKAGES_COMMON[@]}")
+if is_pi; then
+  PACKAGES+=("${PACKAGES_PI[@]}" chromium)          # Pi OS package name
+elif is_ubuntu; then
+  PACKAGES+=(chromium-browser)                      # Ubuntu package name (snap-backed)
+fi
+# windows: no Linux browser — the fullscreen window runs on the Windows side.
+
+info "Installing system packages (${STACKPI_PLATFORM})"
 apt-get install -y "${PACKAGES[@]}"
 ok "System packages installed"
 
@@ -121,7 +139,11 @@ fi
 info "Installing pgweb"
 
 PGWEB_VERSION="0.16.2"
-PGWEB_ARCH="linux_arm64"
+case "$(uname -m)" in
+  aarch64|arm64) PGWEB_ARCH="linux_arm64" ;;
+  x86_64)        PGWEB_ARCH="linux_amd64" ;;
+  *) fail "unsupported architecture for pgweb: $(uname -m)" ;;
+esac
 PGWEB_URL="https://github.com/sosedoff/pgweb/releases/download/v${PGWEB_VERSION}/pgweb_${PGWEB_ARCH}.zip"
 
 if command -v pgweb &>/dev/null; then
@@ -144,16 +166,36 @@ systemctl enable --now postgresql
 ok "postgresql enabled"
 
 # --- NTP default: pool.ntp.org -------------------------------------------
-# Seed the StackPI timesyncd drop-in so fresh devices use pool.ntp.org rather
-# than the Debian pool. Skips if a drop-in already exists (operator override).
-TIMESYNCD_DROPIN_DIR=/etc/systemd/timesyncd.conf.d
-TIMESYNCD_DROPIN="$TIMESYNCD_DROPIN_DIR/stackpi.conf"
-if [[ ! -f "$TIMESYNCD_DROPIN" ]]; then
-  mkdir -p "$TIMESYNCD_DROPIN_DIR"
-  { printf '[Time]\n'; printf 'NTP=pool.ntp.org\n'; } > "$TIMESYNCD_DROPIN"
-  chmod 0644 "$TIMESYNCD_DROPIN"
-  systemctl restart systemd-timesyncd || true
-  echo "[install] seeded NTP default pool.ntp.org"
+# Under WSL the Windows host owns the clock — systemd-timesyncd is not
+# authoritative there, so don't pretend to configure it.
+if ! is_windows; then
+  # Seed the StackPI timesyncd drop-in so fresh devices use pool.ntp.org rather
+  # than the Debian pool. Skips if a drop-in already exists (operator override).
+  TIMESYNCD_DROPIN_DIR=/etc/systemd/timesyncd.conf.d
+  TIMESYNCD_DROPIN="$TIMESYNCD_DROPIN_DIR/stackpi.conf"
+  if [[ ! -f "$TIMESYNCD_DROPIN" ]]; then
+    mkdir -p "$TIMESYNCD_DROPIN_DIR"
+    { printf '[Time]\n'; printf 'NTP=pool.ntp.org\n'; } > "$TIMESYNCD_DROPIN"
+    chmod 0644 "$TIMESYNCD_DROPIN"
+    systemctl restart systemd-timesyncd || true
+    echo "[install] seeded NTP default pool.ntp.org"
+  fi
+fi
+
+###############################################################################
+# Firewall (ubuntu laptops)
+###############################################################################
+# Readers POST scans to this device on port 80; 8000/8081 are LAN admin
+# (api / pgweb). Ubuntu desktops may ship with ufw enabled — open our ports.
+# Pi images don't run ufw, and on windows the firewall is Windows-side
+# (install-windows.ps1).
+
+if is_ubuntu && command -v ufw &>/dev/null && ufw status | grep -q "Status: active"; then
+  info "Opening firewall ports (ufw)"
+  ufw allow 80/tcp
+  ufw allow 8000/tcp
+  ufw allow 8081/tcp
+  ok "ufw rules added (80, 8000, 8081)"
 fi
 
 ###############################################################################
