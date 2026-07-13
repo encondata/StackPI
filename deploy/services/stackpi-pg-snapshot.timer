@@ -1,5 +1,5 @@
 [Unit]
-Description=Periodic snapshot of stackpi DB to USB
+Description=Periodic snapshot of the stackpi database
 
 [Timer]
 OnBootSec=2min

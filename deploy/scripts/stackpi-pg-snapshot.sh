@@ -1,13 +1,21 @@
 #!/usr/bin/env bash
 # StackPI Postgres snapshot — runs every 5 minutes via timer. Dumps the
-# stackpi database to USB and rotates older dumps. Custom format (-Fc) is
-# faster to restore than plain SQL and is what stackpi-pg-bootstrap.sh
-# expects to find.
+# stackpi database to the snapshot folder and rotates older dumps. Custom
+# format (-Fc) is faster to restore than plain SQL and is what
+# stackpi-pg-bootstrap.sh expects to find (Pi restore-on-boot).
+#
+# Config comes from /etc/stackpi/stackpi.env (SNAP_DIR, SNAP_KEEP), written
+# by setup-pg-memcluster.sh (pi) / setup-pg-disk.sh (laptops). The defaults
+# below match the original Pi behavior so an un-migrated device keeps
+# snapshotting to USB. Override the env file path with STACKPI_ENV_FILE.
 
 set -euo pipefail
 
-SNAP_DIR=/mnt/stackpi-data
-KEEP=12   # 12 snapshots × 5 min = ~1 hour of history
+ENV_FILE="${STACKPI_ENV_FILE:-/etc/stackpi/stackpi.env}"
+# shellcheck disable=SC1090
+[[ -f "$ENV_FILE" ]] && source "$ENV_FILE"
+SNAP_DIR="${SNAP_DIR:-/mnt/stackpi-data}"
+KEEP="${SNAP_KEEP:-12}"
 
 mkdir -p "$SNAP_DIR"
 
@@ -15,7 +23,10 @@ TS=$(date -u +%Y%m%dT%H%M%SZ)
 OUT="$SNAP_DIR/stackpi-${TS}.dump"
 TMP="${OUT}.partial"
 
-sudo -u postgres pg_dump -d stackpi -Fc -f "$TMP"
+# Dump via stdout redirect (not pg_dump -f): the invoking shell owns the
+# file write, so this also works where the postgres user can't write to the
+# snapshot folder (drvfs /mnt/c on WSL).
+sudo -u postgres pg_dump -d stackpi -Fc > "$TMP"
 sync
 mv "$TMP" "$OUT"
 

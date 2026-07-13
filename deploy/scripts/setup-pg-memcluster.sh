@@ -64,11 +64,24 @@ install -m 0755 "$REPO_DIR/deploy/scripts/stackpi-pg-bootstrap.sh" /usr/local/sb
 install -m 0755 "$REPO_DIR/deploy/scripts/stackpi-pg-snapshot.sh"  /usr/local/sbin/
 ok "Scripts installed"
 
+info "Writing /etc/stackpi/stackpi.env (snapshot config)"
+mkdir -p /etc/stackpi
+{ echo "SNAP_DIR=$USB_MOUNT"; echo "SNAP_KEEP=12"; } > /etc/stackpi/stackpi.env
+chmod 0644 /etc/stackpi/stackpi.env
+ok "stackpi.env written"
+
 info "Installing systemd units"
 install -m 0644 "$REPO_DIR/deploy/services/stackpi-pg-bootstrap.service" /etc/systemd/system/
 install -m 0644 "$REPO_DIR/deploy/services/stackpi-postgresql.service"   /etc/systemd/system/
 install -m 0644 "$REPO_DIR/deploy/services/stackpi-pg-snapshot.service"  /etc/systemd/system/
 install -m 0644 "$REPO_DIR/deploy/services/stackpi-pg-snapshot.timer"    /etc/systemd/system/
+install -d -m 0755 /etc/systemd/system/stackpi-pg-snapshot.service.d
+cat > /etc/systemd/system/stackpi-pg-snapshot.service.d/stackpi-pi.conf <<EOF
+[Unit]
+Requires=stackpi-postgresql.service
+After=stackpi-postgresql.service
+RequiresMountsFor=$USB_MOUNT
+EOF
 systemctl daemon-reload
 ok "Units loaded"
 
